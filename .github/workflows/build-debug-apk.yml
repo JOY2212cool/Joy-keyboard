@@ -1,7 +1,10 @@
-
 name: Build JOY Keyboard APK
 
 on:
+  push:
+    paths:
+      - '*.zip'
+      - '.github/workflows/build-debug-apk.yml'
   workflow_dispatch:
 
 permissions:
@@ -14,14 +17,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract source ZIP
+      - name: Extract source ZIP and locate Android project
+        shell: bash
         run: |
-          ZIP=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
+          set -euo pipefail
+          ZIP="$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)"
           test -n "$ZIP"
           mkdir -p /tmp/joy-source
           unzip -q "$ZIP" -d /tmp/joy-source
-          cd /tmp/joy-source/JOYKeyboard
-          echo "PROJECT_DIR=$PWD" >> "$GITHUB_ENV"
+          APP_BUILD_FILE="$(find /tmp/joy-source -type f \\( -path '*/app/build.gradle' -o -path '*/app/build.gradle.kts' \\) | head -n 1)"
+          test -n "$APP_BUILD_FILE"
+          PROJECT_DIR="$(dirname "$(dirname "$APP_BUILD_FILE")")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found Android project at: $PROJECT_DIR"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -32,7 +40,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install SDK
+      - name: Install Android SDK components
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
@@ -40,11 +48,12 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Build APK
-        run: cd "$PROJECT_DIR" && gradle --no-daemon :app:assembleDebug
+      - name: Build debug APK
+        run: gradle --no-daemon -p "$PROJECT_DIR" :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: JOY-Keyboard-APK
-          path: /tmp/joy-source/JOYKeyboard/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
