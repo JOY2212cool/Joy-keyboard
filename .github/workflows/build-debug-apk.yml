@@ -32,6 +32,16 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Verified Gradle project: $PROJECT_DIR"
 
+          # Fix an Android API typo in the current source archive:
+          # TextView/Button exposes setAllCaps(boolean), not setTextAllCaps(boolean).
+          MAIN_ACTIVITY="$PROJECT_DIR/app/src/main/java/com/joykeyboard/ime/MainActivity.java"
+          test -f "$MAIN_ACTIVITY"
+          sed -i 's/setTextAllCaps(/setAllCaps(/g' "$MAIN_ACTIVITY"
+          if grep -n 'setTextAllCaps' "$MAIN_ACTIVITY"; then
+            echo "Invalid setTextAllCaps call remains in MainActivity.java"
+            exit 1
+          fi
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
