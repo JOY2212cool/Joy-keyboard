@@ -844,7 +844,7 @@ public class JoyKeyboardView extends View {
                     activePunctuation = pressedKey;
                     punctuationLongPressed = false;
                     handler.removeCallbacks(punctuationHold);
-                    handler.postDelayed(punctuationHold, 400);
+                    handler.postDelayed(punctuationHold, 200);
                 } else {
                     handleKey(pressedKey);
                     keyHandledOnDown = true;
