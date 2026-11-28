@@ -241,11 +241,12 @@ public class JoyKeyboardView extends View {
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         if (width <= 0) width = (int) dp(360);
-        topArea = dp(56);
+        // Compact header: reserve almost all IME height for actual typing keys.
+        topArea = dp(40);
         rowGap = dp(4);
         float screenDp = getResources().getDisplayMetrics().heightPixels / density;
         // Use a taller IME canvas so keycaps and glyphs remain comfortably tappable.
-        float maxKeyboardHeight = Math.min(screenDp * 0.40f, dp(360));
+        float maxKeyboardHeight = Math.min(screenDp * 0.46f, dp(400));
         int heightMode = MeasureSpec.getMode(heightMeasureSpec);
         int heightSize = MeasureSpec.getSize(heightMeasureSpec);
         if (heightMode != MeasureSpec.UNSPECIFIED) {
@@ -253,7 +254,7 @@ public class JoyKeyboardView extends View {
         }
         float fixedHeight = topArea + dp(8) + rowGap * Math.max(0, rows.size() - 1);
         float available = Math.max(dp(18) * rows.size(), maxKeyboardHeight - fixedHeight);
-        keyHeight = Math.min(dp(48), available / Math.max(1, rows.size()));
+        keyHeight = Math.min(dp(54), available / Math.max(1, rows.size()));
         int desiredHeight = (int) (fixedHeight + rows.size() * keyHeight);
         int resolvedHeight = resolveSize(desiredHeight, heightMeasureSpec);
         if (resolvedHeight < desiredHeight) {
@@ -299,19 +300,8 @@ public class JoyKeyboardView extends View {
         String lang = language == BAN ? "Ban" : language == JAP ? "Jap" : "Eng";
         canvas.drawText(lang, getWidth() - dp(12), dp(21), paint);
 
-        if (isPasswordField()) return;
-        float y = dp(31), x = dp(10);
-        String[] chips = {"JOY", "Suggestions", "⋯"};
-        float[] widths = {dp(46), dp(98), dp(30)};
-        for (int i = 0; i < chips.length; i++) {
-            paint.setColor(0xFF242630);
-            canvas.drawRoundRect(x, y, x + widths[i], y + dp(27), dp(8), dp(8), paint);
-            paint.setColor(0xFFB4B5C0); paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-            paint.setTextSize(dp(12)); paint.setTextAlign(Paint.Align.CENTER);
-            Paint.FontMetrics fm = paint.getFontMetrics();
-            canvas.drawText(chips[i], x + widths[i] / 2, y + dp(12.5f) - (fm.ascent + fm.descent) / 2, paint);
-            x += widths[i] + dp(7);
-        }
+        // No decorative or fake suggestion buttons: the keyboard starts directly below the brand row.
+        // Password fields keep the same clean header and never show suggestions.
     }
 
     private void drawKey(Canvas canvas, Key key, boolean pressed) {
