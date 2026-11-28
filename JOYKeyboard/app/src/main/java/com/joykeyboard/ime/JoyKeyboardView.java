@@ -70,10 +70,6 @@ public class JoyKeyboardView extends View {
 
     private int language = ENG;
     private boolean shift;
-    private boolean japaneseInputMode = true;
-    private boolean japaneseEngineReady;
-    private boolean japaneseCandidatesActive;
-    private final int[] japaneseCandidateIds = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
     private boolean numbers;
     private boolean emojiPicker;
     private int emojiCategory;
@@ -119,8 +115,7 @@ public class JoyKeyboardView extends View {
         @Override public void run() {
             if (activePunctuation == null) return;
             punctuationLongPressed = true;
-            if (language == JAP && service.isJapaneseInputMode()) service.sendJapanesePunctuation("、");
-            else service.commitJoyText(language == JAP ? "、" : ",");
+            service.commitJoyText(language == JAP ? "、" : ",");
             invalidate();
         }
     };
@@ -180,33 +175,10 @@ public class JoyKeyboardView extends View {
         invalidate();
     }
 
-    void setJapaneseEngineReady(boolean ready) {
-        japaneseEngineReady = ready;
-        invalidate();
-    }
-
-    void setJapaneseInputMode(boolean enabled) {
-        japaneseInputMode = enabled;
-        if (!enabled) setJapaneseCandidates(new String[0], new int[0]);
-        invalidate();
-    }
-
-    void setJapaneseCandidates(String[] words, int[] ids) {
-        japaneseCandidatesActive = language == JAP && words != null && words.length > 0;
-        for (int i = 0; i < suggestionWords.length; i++) {
-            suggestionWords[i] = words != null && i < words.length && words[i] != null
-                    ? words[i] : "";
-            japaneseCandidateIds[i] = ids != null && i < ids.length ? ids[i] : Integer.MIN_VALUE;
-        }
-        invalidate();
-    }
-
     void setSuggestionWords(String[] words) {
-        japaneseCandidatesActive = false;
         for (int i = 0; i < suggestionWords.length; i++) {
             suggestionWords[i] = words != null && i < words.length && words[i] != null
                     ? words[i] : "";
-            japaneseCandidateIds[i] = Integer.MIN_VALUE;
         }
         invalidate();
     }
@@ -261,7 +233,7 @@ public class JoyKeyboardView extends View {
         EditorInfoHolder(int inputType) { this.inputType = inputType; }
     }
 
-    private enum Kind { CHAR, SHIFT, NUMBERS, BIN, GLOBE, SPACE, ENTER, KANA, ABC, EMOJI, PUNCT, JAPANESE_INPUT }
+    private enum Kind { CHAR, SHIFT, NUMBERS, BIN, GLOBE, SPACE, ENTER, KANA, ABC, EMOJI, PUNCT }
 
     private static final class Key {
         final String label;
@@ -348,56 +320,49 @@ public class JoyKeyboardView extends View {
     }
 
     private void buildJapanese() {
-        // Japanese mode uses the same familiar QWERTY geometry as Desh Keyboard.
-        // The Japanese conversion engine will handle Romaji-to-Kana/Kanji separately.
         addCharacters(new String[]{"1","2","3","4","5","6","7","8","9","0"});
-        if (numbers) {
-            addCharacters(new String[]{"@","#","$","%","&","-","+","(",")","/"});
-            row(k("*"), k("'"), k(":"), k(";"), k("!"), k("?"), k("="));
-        } else {
-            addCharacters(new String[]{"q","w","e","r","t","y","u","i","o","p"});
-            addCharacters(new String[]{"a","s","d","f","g","h","j","k","l"});
-            Key[] third = new Key[9];
-            third[0] = k("⇧", "", Kind.SHIFT, 1.0f, true, false);
-            String[] letters = {"z","x","c","v","b","n","m"};
-            for (int i = 0; i < letters.length; i++) third[i + 1] = k(letters[i]);
-            third[8] = k("⌫", "", Kind.BIN, 1.0f, true, false);
-            row(third);
+        if (numbers) addCharacters(new String[]{"@","#","$","%","&","-","+","(",")","/"});
+        String[][] kanaRows = {
+            {"あ","い","う","え","お","か","き","く","け","こ"},
+            {"さ","し","す","せ","そ","た","ち","つ","て","と"},
+            {"な","に","ぬ","ね","の","は","ひ","ふ","へ","ほ"},
+            {"ま","み","む","め","も","や","ゆ","よ","ら","り"},
+            {"る","れ","ろ","わ","を","ん","が","ぎ","ぐ","げ"},
+            {"ご","ざ","じ","ず","ぜ","ぞ","だ","ぢ","づ","で"},
+            {"ど","ば","び","ぶ","べ","ぼ","ぱ","ぴ","ぷ","ぺ"},
+            {"ぽ"}
+        };
+        for (String[] line : kanaRows) {
+            Key[] lineKeys = new Key[line.length];
+            for (int i = 0; i < line.length; i++) {
+                lineKeys[i] = k(line[i], line[i], Kind.KANA, 1f, false, false);
+            }
+            row(lineKeys);
         }
         addBottomRow();
     }
 
     private void addBottomRow() {
         String punctuation = language == BAN ? "।" : language == JAP ? "。" : ".";
-        String punctuationLabel = language == BAN ? "।," : language == JAP ? "。" + "," : ".,";
-        if (language == JAP && !numbers) {
-            row(
-                k("?123", "", Kind.NUMBERS, 1.02f, true, true),
-                k("☺", "", Kind.EMOJI, 0.60f, true, false),
-                k("🌐", "", Kind.GLOBE, 0.78f, true, false),
-                k(japaneseInputMode ? "あ" : "A", "", Kind.JAPANESE_INPUT, 0.70f, true, false),
-                k("space", " ", Kind.SPACE, 1.90f, true, true),
-                k(punctuationLabel, punctuation, Kind.PUNCT, 0.68f, true, true),
-                k("↵", "\n", Kind.ENTER, 0.72f, true, false)
-            );
-        } else if (language == BAN || numbers) {
-            row(
-                k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.08f, true, true),
-                k("☺", "", Kind.EMOJI, 0.62f, true, false),
-                k("🌐", "", Kind.GLOBE, 0.88f, true, false),
-                k("space", " ", Kind.SPACE, 2.05f, true, true),
-                k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
-                k("↵", "\n", Kind.ENTER, 0.78f, true, false),
-                k("⌫", "", Kind.BIN, 0.86f, true, false)
-            );
-        } else {
+        String punctuationLabel = language == BAN ? "।," : language == JAP ? "。," : ".,";
+        if (language == ENG && !numbers) {
             row(
                 k("?123", "", Kind.NUMBERS, 1.08f, true, true),
                 k("☺", "", Kind.EMOJI, 0.62f, true, false),
                 k("🌐", "", Kind.GLOBE, 0.88f, true, false),
                 k("space", " ", Kind.SPACE, 2.05f, true, true),
                 k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
-                k("↵", "\n", Kind.ENTER, 0.78f, true, false)
+                k("↵", "\\n", Kind.ENTER, 0.78f, true, false)
+            );
+        } else {
+            row(
+                k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.08f, true, true),
+                k("☺", "", Kind.EMOJI, 0.62f, true, false),
+                k("🌐", "", Kind.GLOBE, 0.88f, true, false),
+                k("space", " ", Kind.SPACE, 2.05f, true, true),
+                k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
+                k("↵", "\\n", Kind.ENTER, 0.78f, true, false),
+                k("🗑", "", Kind.BIN, 0.86f, true, false)
             );
         }
     }
@@ -519,7 +484,6 @@ public class JoyKeyboardView extends View {
         if (key.kind == Kind.PUNCT) font = dp(17);
         if (key.kind == Kind.EMOJI || key.label.equals("🌐") || key.label.equals("↵")
                 || key.kind == Kind.SHIFT || key.kind == Kind.BIN) font = dp(22);
-        if (key.kind == Kind.JAPANESE_INPUT) font = dp(19);
         if (language == JAP && key.kind == Kind.KANA) font = dp(21);
         if (language == BAN && key.kind == Kind.CHAR) font = dp(21);
 
@@ -531,10 +495,6 @@ public class JoyKeyboardView extends View {
         if (language == ENG && key.kind == Kind.CHAR && key.value.length() == 1
                 && (shift || capitalizeNext || service.shouldCapitalizeNextEnglishLetter())) {
             label = key.value.toUpperCase(Locale.ROOT);
-        }
-        if (key.kind == Kind.JAPANESE_INPUT) {
-            label = japaneseInputMode && !isPasswordField() ? "あ" : "A";
-            paint.setColor(japaneseEngineReady ? WHITE : 0xFF9AA6A4);
         }
         canvas.drawText(label, key.bounds.centerX(), centerY, paint);
     }
@@ -768,11 +728,7 @@ public class JoyKeyboardView extends View {
         if (action == MotionEvent.ACTION_DOWN && y < topArea) {
             for (int i = 0; i < suggestionBounds.length; i++) {
                 if (suggestionBounds[i].contains(x, y) && !suggestionWords[i].isEmpty()) {
-                    if (language == JAP && japaneseCandidatesActive) {
-                        service.selectJapaneseCandidate(japaneseCandidateIds[i]);
-                    } else {
-                        service.replaceCurrentWord(suggestionWords[i]);
-                    }
+                    service.replaceCurrentWord(suggestionWords[i]);
                     return true;
                 }
             }
@@ -830,8 +786,7 @@ public class JoyKeyboardView extends View {
                     } else if (released.kind == Kind.PUNCT) {
                         handler.removeCallbacks(punctuationHold);
                         if (!punctuationLongPressed) {
-                            if (language == JAP && service.isJapaneseInputMode() && !isPasswordField()) service.sendJapanesePunctuation(released.value);
-                            else service.commitJoyText(released.value);
+                            service.commitJoyText(released.value);
                             if (language == ENG) capitalizeNext = service.shouldCapitalizeNextEnglishLetter();
                         }
                     } else if (released.kind == Kind.BIN) {
@@ -901,16 +856,6 @@ public class JoyKeyboardView extends View {
         switch (key.kind) {
             case CHAR:
                 String value = key.value;
-                if (language == JAP) {
-                    if (service.isJapaneseInputMode() && !isPasswordField()
-                            && value.length() == 1 && Character.isLetter(value.charAt(0))) {
-                        service.sendJapaneseRomaji(value.toLowerCase(Locale.ROOT));
-                    } else {
-                        service.commitJoyText(shift ? value.toUpperCase(Locale.ROOT) : value);
-                    }
-                    shift = false;
-                    break;
-                }
                 if (language == ENG && value.length() == 1 && Character.isLetter(value.charAt(0))) {
                     if (shift || capitalizeNext || service.shouldCapitalizeNextEnglishLetter()) {
                         value = value.toUpperCase(Locale.ROOT);
@@ -922,11 +867,7 @@ public class JoyKeyboardView extends View {
                 if (language == ENG) capitalizeNext = service.shouldCapitalizeNextEnglishLetter();
                 break;
             case PUNCT:
-                if (language == JAP && service.isJapaneseInputMode() && !isPasswordField()) {
-                    service.sendJapanesePunctuation(key.value);
-                } else {
-                    service.commitJoyText(key.value);
-                }
+                service.commitJoyText(key.value);
                 if (language == ENG) capitalizeNext = service.shouldCapitalizeNextEnglishLetter();
                 break;
             case SHIFT:
@@ -943,12 +884,7 @@ public class JoyKeyboardView extends View {
                 service.updateKeyboardWindowHeight(getPreferredHeightPx());
                 break;
             case GLOBE:
-                if (language == JAP) service.setJapaneseInputMode(false);
                 language = (language + 1) % 3;
-                if (language == JAP) {
-                    service.setJapaneseInputMode(true);
-                    japaneseInputMode = true;
-                }
                 numbers = isNumericEditor();
                 shift = false;
                 service.getSharedPreferences("joy_keyboard", Context.MODE_PRIVATE).edit()
@@ -962,19 +898,10 @@ public class JoyKeyboardView extends View {
                 enterEmojiPicker();
                 break;
             case SPACE:
-                if (language == JAP && service.isJapaneseInputMode() && !isPasswordField()) service.sendJapaneseSpace();
-                else service.commitJoyText(" ");
+                service.commitJoyText(" ");
                 break;
             case ENTER:
-                if (language == JAP && service.hasJapaneseComposition()) service.submitJapaneseComposition();
-                else service.performJoyEnter();
-                break;
-            case JAPANESE_INPUT:
-                if (language == JAP) {
-                    service.toggleJapaneseInputMode();
-                    japaneseInputMode = service.isJapaneseInputMode();
-                    rebuildRows();
-                }
+                service.performJoyEnter();
                 break;
             default:
                 break;
