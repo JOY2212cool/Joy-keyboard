@@ -748,17 +748,10 @@ public class JoyKeyboardView extends View {
 
             case MotionEvent.ACTION_MOVE:
                 if (pressedKey != null) {
-                    boolean outsidePressedKey = !pressedKey.bounds.contains(x, y);
-                    // The Bangla/Japanese delete key is on the shorter bottom row.
-                    // Give delete a larger touch-retention area so a small finger drift
-                    // does not cancel the long-press repeat.
-                    if (pressedKey.kind == Kind.BIN) {
-                        RectF deleteTouchBounds = new RectF(pressedKey.bounds);
-                        deleteTouchBounds.inset(-dp(24), -dp(24));
-                        outsidePressedKey = !deleteTouchBounds.contains(x, y);
-                    }
-                    if (outsidePressedKey) {
-                        if (pressedKey.kind == Kind.BIN) stopDeleteHold();
+                    // Once Delete is pressed, keep its repeat active until the finger
+                    // is lifted or the gesture is cancelled. Small finger drift must
+                    // not cancel long-press, regardless of the active language layout.
+                    if (pressedKey.kind != Kind.BIN && !pressedKey.bounds.contains(x, y)) {
                         if (pressedKey.kind == Kind.KANA) cancelKanaHold();
                         if (pressedKey.kind == Kind.PUNCT) cancelPunctuationHold();
                         pressedKey = null;

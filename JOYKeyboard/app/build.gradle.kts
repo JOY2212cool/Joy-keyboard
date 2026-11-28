@@ -10,8 +10,8 @@ android {
         applicationId = "com.joykeyboard.ime"
         minSdk = 23
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.4.1"
+        versionCode = 9
+        versionName = "1.4.2"
     }
 
     compileOptions {
