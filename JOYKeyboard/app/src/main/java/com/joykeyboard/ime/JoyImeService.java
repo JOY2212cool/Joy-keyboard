@@ -71,7 +71,7 @@ public class JoyImeService extends InputMethodService {
         if (i < 0) return true;
         char previous = before.charAt(i);
         return previous == '.' || previous == '!' || previous == '?'
-                || previous == '।' || previous == '\\n';
+                || previous == '।' || previous == '\n';
     }
 
     void deleteJoyText() {

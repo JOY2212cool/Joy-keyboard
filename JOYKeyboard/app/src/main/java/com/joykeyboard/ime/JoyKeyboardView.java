@@ -274,7 +274,7 @@ public class JoyKeyboardView extends View {
         addCharacters(new String[]{"1","2","3","4","5","6","7","8","9","0"});
         if (numbers) {
             addCharacters(new String[]{"@","#","$","%","&","-","+","(",")","/"});
-            row(k("*"), k("\\""), k(":"), k(";"), k("!"), k("?"), k("="));
+            row(k("*"), k("'"), k(":"), k(";"), k("!"), k("?"), k("="));
         } else {
             addCharacters(new String[]{"q","w","e","r","t","y","u","i","o","p"});
             addCharacters(new String[]{"a","s","d","f","g","h","j","k","l"});
