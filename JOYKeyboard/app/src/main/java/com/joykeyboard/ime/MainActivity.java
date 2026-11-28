@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
         root.addView(sub, subLp);
 
         TextView info = new TextView(this);
-        info.setText("Set up JOY Keyboard\n\n1. Enable JOY Keyboard in Android's keyboard settings.\n2. Select JOY Keyboard as your current keyboard.\n3. Open any app with a text field and start typing.\n\nThe keyboard layout is the approved v11 design.");
+        info.setText("Set up JOY Keyboard\n\n1. Enable JOY Keyboard in Android's keyboard settings.\n2. Select JOY Keyboard as your current keyboard.\n3. Open any app with a text field and start typing.\n\nThe keyboard includes Bangla, Japanese, English, and a Unicode Emoji 18.0 picker with a Recently Used section.");
         info.setTextColor(0xFFE8E8EF);
         info.setTextSize(16);
         info.setLineSpacing(dp(5), 1f);
