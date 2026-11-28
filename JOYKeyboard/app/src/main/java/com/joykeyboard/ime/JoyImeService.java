@@ -90,7 +90,9 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
         } finally {
             if (batch) ic.endBatchEdit();
         }
-        refreshSuggestions(true);
+        boolean english = getSharedPreferences("joy_keyboard", MODE_PRIVATE)
+                .getInt("language", 2) == 2;
+        refreshSuggestions(english);
     }
 
     private String getCurrentWord() {
