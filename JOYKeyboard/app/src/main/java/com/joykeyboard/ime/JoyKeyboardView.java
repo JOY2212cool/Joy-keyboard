@@ -242,19 +242,19 @@ public class JoyKeyboardView extends View {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         if (width <= 0) width = (int) dp(360);
         // Compact header: reserve almost all IME height for actual typing keys.
-        topArea = dp(40);
-        rowGap = dp(4);
+        topArea = dp(34);
+        rowGap = dp(3);
         float screenDp = getResources().getDisplayMetrics().heightPixels / density;
         // Use a taller IME canvas so keycaps and glyphs remain comfortably tappable.
-        float maxKeyboardHeight = Math.min(screenDp * 0.46f, dp(400));
+        float maxKeyboardHeight = Math.min(screenDp * 0.50f, dp(430));
         int heightMode = MeasureSpec.getMode(heightMeasureSpec);
         int heightSize = MeasureSpec.getSize(heightMeasureSpec);
         if (heightMode != MeasureSpec.UNSPECIFIED) {
             maxKeyboardHeight = Math.min(maxKeyboardHeight, heightSize);
         }
-        float fixedHeight = topArea + dp(8) + rowGap * Math.max(0, rows.size() - 1);
+        float fixedHeight = topArea + dp(5) + rowGap * Math.max(0, rows.size() - 1);
         float available = Math.max(dp(18) * rows.size(), maxKeyboardHeight - fixedHeight);
-        keyHeight = Math.min(dp(54), available / Math.max(1, rows.size()));
+        keyHeight = Math.min(dp(48), available / Math.max(1, rows.size()));
         int desiredHeight = (int) (fixedHeight + rows.size() * keyHeight);
         int resolvedHeight = resolveSize(desiredHeight, heightMeasureSpec);
         if (resolvedHeight < desiredHeight) {
@@ -269,8 +269,8 @@ public class JoyKeyboardView extends View {
         canvas.drawColor(BG);
         drawHeader(canvas);
         float y = topArea;
-        float side = dp(9);
-        float gap = dp(5);
+        float side = dp(4);
+        float gap = dp(3);
         for (List<Key> line : rows) {
             float availableWidth = getWidth() - side * 2 - gap * (line.size() - 1);
             float totalWeight = 0;
@@ -307,16 +307,16 @@ public class JoyKeyboardView extends View {
     private void drawKey(Canvas canvas, Key key, boolean pressed) {
         int color = pressed ? KEY_PRESSED : key.special ? KEY_SPECIAL : KEY;
         paint.setColor(0x66101014);
-        canvas.drawRoundRect(key.bounds.left, key.bounds.top + dp(2), key.bounds.right, key.bounds.bottom + dp(2), dp(9), dp(9), paint);
+        canvas.drawRoundRect(key.bounds.left, key.bounds.top + dp(1), key.bounds.right, key.bounds.bottom + dp(1), dp(6), dp(6), paint);
         paint.setColor(color);
-        canvas.drawRoundRect(key.bounds, dp(9), dp(9), paint);
+        canvas.drawRoundRect(key.bounds, dp(6), dp(6), paint);
         paint.setColor(WHITE);
         paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        float font = key.small ? dp(17) : dp(26);
-        if (key.label.length() > 2 && !key.label.equals("?123")) font = dp(16);
-        if (key.label.equals("space")) font = dp(16);
-        if (key.label.equals("🗑") || key.label.equals("🌐") || key.label.equals("↵")) font = dp(27);
-        if (language == JAP && key.kind == Kind.KANA) font = dp(25);
+        float font = key.small ? dp(15) : dp(23);
+        if (key.label.length() > 2 && !key.label.equals("?123")) font = dp(14);
+        if (key.label.equals("space")) font = dp(14);
+        if (key.label.equals("🗑") || key.label.equals("🌐") || key.label.equals("↵")) font = dp(23);
+        if (language == JAP && key.kind == Kind.KANA) font = dp(22);
         // Use more of each keycap for the glyph while keeping it inside the key.
         paint.setTextSize(Math.min(font, keyHeight * 0.82f));
         paint.setTextAlign(Paint.Align.CENTER);
