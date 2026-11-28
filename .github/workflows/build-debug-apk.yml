@@ -29,18 +29,9 @@ jobs:
           PROJECT_DIR="/tmp/joy-source/JOYKeyboard"
           test -f "$PROJECT_DIR/settings.gradle.kts"
           test -f "$PROJECT_DIR/app/build.gradle.kts"
+          test -f "$PROJECT_DIR/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Verified Gradle project: $PROJECT_DIR"
-
-          # Fix an Android API typo in the current source archive:
-          # TextView/Button exposes setAllCaps(boolean), not setTextAllCaps(boolean).
-          MAIN_ACTIVITY="$PROJECT_DIR/app/src/main/java/com/joykeyboard/ime/MainActivity.java"
-          test -f "$MAIN_ACTIVITY"
-          sed -i 's/setTextAllCaps(/setAllCaps(/g' "$MAIN_ACTIVITY"
-          if grep -n 'setTextAllCaps' "$MAIN_ACTIVITY"; then
-            echo "Invalid setTextAllCaps call remains in MainActivity.java"
-            exit 1
-          fi
+          echo "Verified Gradle project and launcher icon: $PROJECT_DIR"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -48,29 +39,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure preinstalled Android SDK
+      - name: Configure Android SDK
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager not found at $SDKMANAGER"
-            find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager -print || true
-            exit 1
-          fi
+          test -x "$SDKMANAGER"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-
-          # sdkmanager exits successfully after accepting licenses; the
-          # upstream 'yes' process can receive SIGPIPE once sdkmanager exits.
-          # Ignore only that producer-side SIGPIPE, not sdkmanager failures.
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
@@ -80,6 +62,17 @@ jobs:
 
       - name: Build debug APK
         run: gradle --no-daemon -p "$PROJECT_DIR" :app:assembleDebug
+
+      - name: Verify APK and embedded app icon
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/joy-apk-badging.txt
+          grep -q "application-label:'JOY Keyboard'" /tmp/joy-apk-badging.txt
+          grep -q "application-icon" /tmp/joy-apk-badging.txt
+          echo "APK exists and Android package metadata exposes the JOY Keyboard icon."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
