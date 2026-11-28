@@ -24,13 +24,33 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
     private SpellCheckerSession spellCheckerSession;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile String requestedWord = "";
+    private volatile int suggestionSequence;
+    private final List<String> englishFrequencyWords = new ArrayList<>();
 
     @Override
     public void onCreate() {
         super.onCreate();
+        loadEnglishFrequencyWords();
         TextServicesManager manager = (TextServicesManager) getSystemService(TEXT_SERVICES_MANAGER_SERVICE);
         if (manager != null) {
             spellCheckerSession = manager.newSpellCheckerSession(null, Locale.ENGLISH, this, false);
+        }
+    }
+
+    private void loadEnglishFrequencyWords() {
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(getResources().openRawResource(R.raw.english_frequency),
+                        java.nio.charset.StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty() || line.charAt(0) == '#') continue;
+                int tab = line.indexOf('\t');
+                if (tab <= 0) continue;
+                String word = line.substring(0, tab).trim().toLowerCase(Locale.ROOT);
+                if (!word.isEmpty()) englishFrequencyWords.add(word);
+            }
+        } catch (Exception ignored) {
+            // SpellCheckerSession remains available if the bundled completion list cannot be read.
         }
     }
 
@@ -103,50 +123,92 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
         int start = before.length();
         while (start > 0) {
             char ch = before.charAt(start - 1);
-            if (Character.isLetter(ch)) start--;
+            if (Character.isLetter(ch) || ch == 39) start--;
             else break;
         }
         return before.subSequence(start, before.length()).toString();
+    }
+
+    private String preserveSuggestionCase(String typedWord, String candidate) {
+        if (typedWord != null && !typedWord.isEmpty()
+                && Character.isUpperCase(typedWord.charAt(0)) && !candidate.isEmpty()) {
+            return candidate.substring(0, 1).toUpperCase(Locale.ROOT) + candidate.substring(1);
+        }
+        return candidate;
+    }
+
+    private List<String> getPrefixSuggestions(String typedWord) {
+        List<String> result = new ArrayList<>();
+        if (typedWord == null || typedWord.isEmpty()) return result;
+        String prefix = typedWord.toLowerCase(Locale.ROOT);
+        for (String candidate : englishFrequencyWords) {
+            if (candidate.startsWith(prefix)) {
+                String display = preserveSuggestionCase(typedWord, candidate);
+                if (!result.contains(display)) result.add(display);
+                if (result.size() == 3) break;
+            }
+        }
+        return result;
+    }
+
+    private List<String> mergeSuggestions(String typedWord, List<String> spellCheckerCandidates) {
+        List<String> merged = new ArrayList<>();
+        for (String candidate : spellCheckerCandidates) {
+            String display = preserveSuggestionCase(typedWord, candidate);
+            if (!display.isEmpty() && !merged.contains(display)) merged.add(display);
+            if (merged.size() == 3) return merged;
+        }
+        for (String candidate : getPrefixSuggestions(typedWord)) {
+            if (!merged.contains(candidate)) merged.add(candidate);
+            if (merged.size() == 3) break;
+        }
+        if (merged.isEmpty() && typedWord != null && !typedWord.isEmpty()) merged.add(typedWord);
+        return merged;
     }
 
     void refreshSuggestions(boolean english) {
         if (keyboardView == null) return;
         if (!english) {
             requestedWord = "";
+            suggestionSequence++;
             keyboardView.setSuggestionWords(new String[0]);
             return;
         }
         String word = getCurrentWord();
         requestedWord = word;
+        int sequence = ++suggestionSequence;
         if (word.isEmpty()) {
             keyboardView.setSuggestionWords(new String[0]);
             return;
         }
-        // Suggestions are only shown for selection; typed text is never auto-replaced.
-        keyboardView.setSuggestionWords(new String[]{word});
+        // Candidates are displayed only; no automatic replacement takes place.
+        List<String> candidates = mergeSuggestions(word, new ArrayList<>());
+        keyboardView.setSuggestionWords(candidates.toArray(new String[0]));
         if (spellCheckerSession != null) {
-            spellCheckerSession.getSuggestions(new TextInfo(word), 3);
+            spellCheckerSession.getSuggestions(new TextInfo(word, 0, sequence), 3);
         }
     }
 
     @Override
     public void onGetSuggestions(SuggestionsInfo[] results) {
         final String expected = requestedWord;
-        final List<String> candidates = new ArrayList<>();
+        final int expectedSequence = suggestionSequence;
+        final List<String> spellCandidates = new ArrayList<>();
         if (results != null) {
             for (SuggestionsInfo info : results) {
-                if (info == null) continue;
-                for (int i = 0; i < info.getSuggestionsCount() && candidates.size() < 3; i++) {
+                if (info == null || info.getSequence() != expectedSequence) continue;
+                for (int i = 0; i < info.getSuggestionsCount() && spellCandidates.size() < 3; i++) {
                     String suggestion = info.getSuggestionAt(i);
-                    if (suggestion != null && !suggestion.isEmpty() && !candidates.contains(suggestion)) {
-                        candidates.add(suggestion);
+                    if (suggestion != null && !suggestion.isEmpty() && !spellCandidates.contains(suggestion)) {
+                        spellCandidates.add(suggestion);
                     }
                 }
             }
         }
-        if (candidates.isEmpty() && !expected.isEmpty()) candidates.add(expected);
+        final List<String> candidates = mergeSuggestions(expected, spellCandidates);
         mainHandler.post(() -> {
-            if (keyboardView != null && expected.equals(getCurrentWord())) {
+            if (keyboardView != null && expectedSequence == suggestionSequence
+                    && expected.equals(getCurrentWord())) {
                 keyboardView.setSuggestionWords(candidates.toArray(new String[0]));
             }
         });
