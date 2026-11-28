@@ -16,6 +16,8 @@ import androidx.emoji2.text.EmojiCompat;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.VelocityTracker;
+import android.widget.OverScroller;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -61,7 +63,6 @@ public class JoyKeyboardView extends View {
     private final List<EmojiItem> emojiCatalog = new ArrayList<>();
     private final Map<String, EmojiItem> emojiByGlyph = new HashMap<>();
     private final List<EmojiItem> visibleEmojis = new ArrayList<>();
-    private final List<RectF> emojiCells = new ArrayList<>();
     private final List<RectF> emojiTabs = new ArrayList<>();
     private final RectF[] suggestionBounds = {new RectF(), new RectF(), new RectF()};
     private final String[] suggestionWords = {"", "", ""};
@@ -73,13 +74,16 @@ public class JoyKeyboardView extends View {
     private boolean numbers;
     private boolean emojiPicker;
     private int emojiCategory;
-    private int emojiFirstIndex;
     private int emojiColumns = 8;
     private float emojiGridTop;
     private float emojiCellHeight;
+    private float emojiScrollOffset;
     private float emojiDownY;
-    private int emojiDownFirst;
+    private float emojiDownScrollOffset;
+    private boolean emojiTouchOnGrid;
     private boolean emojiMoved;
+    private final OverScroller emojiScroller;
+    private VelocityTracker emojiVelocityTracker;
     private EditorInfoHolder editorInfoHolder;
     private Key pressedKey;
     private Key activeKana;
@@ -126,6 +130,7 @@ public class JoyKeyboardView extends View {
         super(context, attrs);
         service = (JoyImeService) context;
         density = getResources().getDisplayMetrics().density;
+        emojiScroller = new OverScroller(context);
         setFocusable(true);
         setFocusableInTouchMode(true);
         language = service.getSharedPreferences("joy_keyboard", Context.MODE_PRIVATE)
@@ -187,6 +192,8 @@ public class JoyKeyboardView extends View {
         stopDeleteHold();
         cancelKanaHold();
         cancelPunctuationHold();
+        emojiScroller.abortAnimation();
+        recycleEmojiVelocityTracker();
         pressedKey = null;
         emojiPicker = false;
         invalidate();
@@ -348,7 +355,7 @@ public class JoyKeyboardView extends View {
         if (language == ENG && !numbers) {
             row(
                 k("?123", "", Kind.NUMBERS, 1.08f, true, true),
-                k("☺", "", Kind.EMOJI, 0.62f, true, false),
+                k("", "", Kind.EMOJI, 0.62f, true, false),
                 k("🌐", "", Kind.GLOBE, 0.88f, true, false),
                 k("space", " ", Kind.SPACE, 2.05f, true, true),
                 k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
@@ -357,7 +364,7 @@ public class JoyKeyboardView extends View {
         } else {
             row(
                 k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.08f, true, true),
-                k("☺", "", Kind.EMOJI, 0.62f, true, false),
+                k("", "", Kind.EMOJI, 0.62f, true, false),
                 k("🌐", "", Kind.GLOBE, 0.88f, true, false),
                 k("space", " ", Kind.SPACE, 2.05f, true, true),
                 k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
@@ -477,6 +484,10 @@ public class JoyKeyboardView extends View {
         canvas.drawRoundRect(key.bounds, dp(6), dp(6), paint);
         paint.setColor(WHITE);
         paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        if (key.kind == Kind.EMOJI) {
+            drawMinimalEmojiIcon(canvas, key.bounds);
+            return;
+        }
 
         float font = key.small ? dp(15) : dp(23);
         if (key.label.length() > 2 && !key.label.equals("?123")) font = dp(14);
@@ -501,7 +512,6 @@ public class JoyKeyboardView extends View {
 
     private void drawEmojiPicker(Canvas canvas) {
         emojiTabs.clear();
-        emojiCells.clear();
 
         float tabTop = topArea + dp(3);
         float tabHeight = dp(34);
@@ -527,27 +537,32 @@ public class JoyKeyboardView extends View {
         float cellWidth = usableWidth / emojiColumns;
         emojiCellHeight = dp(42);
         emojiGridTop = tabTop + tabHeight + dp(4);
-        int visibleRows = Math.max(1, (int) ((getHeight() - emojiGridTop - dp(4)) / emojiCellHeight));
-        int limit = Math.min(visibleEmojis.size(), emojiFirstIndex + visibleRows * emojiColumns);
+        float viewportHeight = Math.max(0f, getHeight() - emojiGridTop - dp(4));
+        emojiScrollOffset = clamp(emojiScrollOffset, 0f, getEmojiMaxScrollOffset());
+        int totalRows = (visibleEmojis.size() + emojiColumns - 1) / emojiColumns;
+        int firstRow = Math.max(0, (int) Math.floor(emojiScrollOffset / emojiCellHeight));
+        int lastRow = Math.min(totalRows,
+                (int) Math.ceil((emojiScrollOffset + viewportHeight) / emojiCellHeight));
 
+        canvas.save();
+        canvas.clipRect(0, emojiGridTop, getWidth(), getHeight());
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         paint.setTextSize(dp(25));
-        for (int i = emojiFirstIndex; i < limit; i++) {
-            int slot = i - emojiFirstIndex;
-            int col = slot % emojiColumns;
-            int row = slot / emojiColumns;
-            RectF cell = new RectF(side + col * cellWidth + dp(1),
-                    emojiGridTop + row * emojiCellHeight,
-                    side + (col + 1) * cellWidth - dp(1),
-                    emojiGridTop + (row + 1) * emojiCellHeight - dp(1));
-            emojiCells.add(cell);
-            paint.setColor(0xFF171920);
-            canvas.drawRoundRect(cell, dp(5), dp(5), paint);
-            paint.setColor(WHITE);
-            EmojiItem item = visibleEmojis.get(i);
-            drawEmojiGlyph(canvas, item.glyph, cell);
+        for (int row = firstRow; row < lastRow; row++) {
+            for (int col = 0; col < emojiColumns; col++) {
+                int itemIndex = row * emojiColumns + col;
+                if (itemIndex >= visibleEmojis.size()) break;
+                RectF cell = new RectF(side + col * cellWidth + dp(1),
+                        emojiGridTop + row * emojiCellHeight - emojiScrollOffset,
+                        side + (col + 1) * cellWidth - dp(1),
+                        emojiGridTop + (row + 1) * emojiCellHeight - emojiScrollOffset - dp(1));
+                paint.setColor(0xFF171920);
+                canvas.drawRoundRect(cell, dp(5), dp(5), paint);
+                drawEmojiGlyph(canvas, visibleEmojis.get(itemIndex).glyph, cell);
+            }
         }
+        canvas.restore();
 
         if (visibleEmojis.isEmpty()) {
             paint.setColor(0xFF9294A3);
@@ -556,6 +571,24 @@ public class JoyKeyboardView extends View {
             canvas.drawText("Your recently used emojis will appear here",
                     getWidth() / 2f, emojiGridTop + dp(42), paint);
         }
+    }
+
+    private void drawMinimalEmojiIcon(Canvas canvas, RectF bounds) {
+        float cx = bounds.centerX();
+        float cy = bounds.centerY();
+        float radius = dp(7.5f);
+        paint.setColor(WHITE);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dp(1.5f));
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawCircle(cx, cy, radius, paint);
+        RectF smile = new RectF(cx - dp(4.1f), cy - dp(3.5f),
+                cx + dp(4.1f), cy + dp(4.4f));
+        canvas.drawArc(smile, 35f, 110f, false, paint);
+        paint.setStyle(Paint.Style.FILL);
+        canvas.drawCircle(cx - dp(2.7f), cy - dp(2.2f), dp(0.85f), paint);
+        canvas.drawCircle(cx + dp(2.7f), cy - dp(2.2f), dp(0.85f), paint);
+        paint.setStrokeCap(Paint.Cap.BUTT);
     }
 
     private void drawEmojiGlyph(Canvas canvas, String glyph, RectF cell) {
@@ -600,7 +633,8 @@ public class JoyKeyboardView extends View {
                 if (group.equals(item.group)) visibleEmojis.add(item);
             }
         }
-        emojiFirstIndex = 0;
+        emojiScrollOffset = 0f;
+        emojiScroller.abortAnimation();
         invalidate();
     }
 
@@ -644,57 +678,114 @@ public class JoyKeyboardView extends View {
         invalidate();
     }
 
+    private float getEmojiMaxScrollOffset() {
+        float gridTop = topArea + dp(3) + dp(34) + dp(4);
+        float cellHeight = dp(42);
+        float viewportHeight = Math.max(0f, getHeight() - gridTop - dp(4));
+        int totalRows = (visibleEmojis.size() + emojiColumns - 1) / emojiColumns;
+        return Math.max(0f, totalRows * cellHeight - viewportHeight);
+    }
+
+    private static float clamp(float value, float minimum, float maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
+    }
+
+    private void recycleEmojiVelocityTracker() {
+        if (emojiVelocityTracker != null) {
+            emojiVelocityTracker.recycle();
+            emojiVelocityTracker = null;
+        }
+    }
+
     private void handleEmojiTouch(MotionEvent event) {
         float x = event.getX();
         float y = event.getY();
-        switch (event.getActionMasked()) {
+        int action = event.getActionMasked();
+        if (emojiVelocityTracker != null) emojiVelocityTracker.addMovement(event);
+
+        switch (action) {
             case MotionEvent.ACTION_DOWN:
+                emojiScroller.abortAnimation();
+                recycleEmojiVelocityTracker();
+                emojiVelocityTracker = VelocityTracker.obtain();
+                emojiVelocityTracker.addMovement(event);
                 emojiDownY = y;
-                emojiDownFirst = emojiFirstIndex;
+                emojiDownScrollOffset = emojiScrollOffset;
+                emojiTouchOnGrid = y >= emojiGridTop;
                 emojiMoved = false;
                 return;
+
             case MotionEvent.ACTION_MOVE:
-                if (y < emojiGridTop) return;
+                if (!emojiTouchOnGrid) return;
                 float diff = emojiDownY - y;
-                if (Math.abs(diff) > dp(8)) {
-                    emojiMoved = true;
-                    int rowsToMove = Math.round(diff / emojiCellHeight);
-                    int maxFirst = visibleEmojis.isEmpty() ? 0
-                            : ((visibleEmojis.size() - 1) / emojiColumns) * emojiColumns;
-                    emojiFirstIndex = Math.max(0, Math.min(maxFirst,
-                            emojiDownFirst + rowsToMove * emojiColumns));
+                if (Math.abs(diff) > dp(5)) emojiMoved = true;
+                if (emojiMoved) {
+                    emojiScrollOffset = clamp(emojiDownScrollOffset + diff,
+                            0f, getEmojiMaxScrollOffset());
                     invalidate();
                 }
                 return;
+
             case MotionEvent.ACTION_UP:
+                if (emojiTouchOnGrid && emojiMoved) {
+                    if (emojiVelocityTracker != null) {
+                        emojiVelocityTracker.computeCurrentVelocity(1000);
+                        float velocityY = emojiVelocityTracker.getYVelocity();
+                        if (Math.abs(velocityY) > dp(260)) {
+                            int maxScroll = Math.round(getEmojiMaxScrollOffset());
+                            emojiScroller.fling(0, Math.round(emojiScrollOffset),
+                                    0, Math.round(-velocityY), 0, 0, 0, maxScroll);
+                            postInvalidateOnAnimation();
+                        }
+                    }
+                    recycleEmojiVelocityTracker();
+                    return;
+                }
+
+                recycleEmojiVelocityTracker();
                 if (emojiBackBounds.contains(x, y)) {
                     exitEmojiPicker();
                     return;
                 }
-                if (emojiMoved) return;
                 for (int i = 0; i < emojiTabs.size(); i++) {
                     if (emojiTabs.get(i).contains(x, y)) {
                         setEmojiCategory(i);
                         return;
                     }
                 }
-                for (int i = 0; i < emojiCells.size(); i++) {
-                    if (emojiCells.get(i).contains(x, y)) {
-                        int itemIndex = emojiFirstIndex + i;
-                        if (itemIndex >= 0 && itemIndex < visibleEmojis.size()) {
+                if (y >= emojiGridTop && y < getHeight()) {
+                    float side = dp(5);
+                    float cellWidth = (getWidth() - side * 2) / (float) emojiColumns;
+                    int col = (int) ((x - side) / cellWidth);
+                    int row = (int) ((y - emojiGridTop + emojiScrollOffset) / emojiCellHeight);
+                    if (col >= 0 && col < emojiColumns && row >= 0) {
+                        int itemIndex = row * emojiColumns + col;
+                        if (itemIndex < visibleEmojis.size()) {
                             EmojiItem item = visibleEmojis.get(itemIndex);
                             service.commitJoyText(item.glyph);
                             rememberEmoji(item.glyph);
+                            if (emojiCategory == 0) setEmojiCategory(0);
                         }
-                        return;
                     }
                 }
                 return;
+
             case MotionEvent.ACTION_CANCEL:
+                recycleEmojiVelocityTracker();
                 emojiMoved = false;
                 return;
+
             default:
                 return;
+        }
+    }
+
+    @Override
+    public void computeScroll() {
+        super.computeScroll();
+        if (emojiPicker && emojiScroller.computeScrollOffset()) {
+            emojiScrollOffset = emojiScroller.getCurrY();
+            postInvalidateOnAnimation();
         }
     }
 

@@ -228,7 +228,7 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
         try {
             batch = ic.beginBatchEdit();
             if (!word.isEmpty()) ic.deleteSurroundingText(word.length(), 0);
-            ic.commitText(replacement, 1);
+            ic.commitText(replacement + " ", 1);
         } finally {
             if (batch) ic.endBatchEdit();
         }
