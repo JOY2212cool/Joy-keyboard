@@ -151,6 +151,17 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
         return result;
     }
 
+    private void learnCompletedEnglishWord(String word) {
+        if (word == null || word.length() < 2) return;
+        String normalized = word.toLowerCase(Locale.ROOT);
+        if (!normalized.matches("[a-z']{2,}")) return;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("joy_keyboard", MODE_PRIVATE);
+        String key = "learned_word_" + normalized;
+        int count = prefs.getInt(key, 0);
+        prefs.edit().putInt(key, Math.min(10000, count + 1)).apply();
+    }
+
     private List<String> mergeSuggestions(String typedWord, List<String> spellCheckerCandidates) {
         List<String> merged = new ArrayList<>();
         for (String candidate : spellCheckerCandidates) {
