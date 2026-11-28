@@ -1,0 +1,16 @@
+English autocomplete data attribution
+
+Title: FrequencyWords — English 2018 frequency list
+Creator / source: Hermit Dave, FrequencyWords contributors
+Source repository: https://github.com/hermitdave/FrequencyWords
+Source file: content/2018/en/en_50k.txt
+Data corpus: OpenSubtitles 2018 (as described by the source repository)
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+License URL: https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made for JOY Keyboard:
+- Filtered entries to alphabetic words and apostrophe forms.
+- Lowercased and de-duplicated entries.
+- Retained the frequency ordering and counts for offline prefix suggestions.
+
+This derived frequency list is distributed under CC BY-SA 4.0. The word suggestions are displayed as optional candidates only; JOY Keyboard does not automatically replace typed words.
