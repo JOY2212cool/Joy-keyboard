@@ -164,8 +164,23 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
     private void applyJapaneseState(JapaneseConversionEngine.State state) {
         if (state == null) return;
         mainHandler.post(() -> {
-            if (!state.committedText.isEmpty()) {
-                commitJapaneseTextDirect(state.committedText);
+            InputConnection ic = getCurrentInputConnection();
+            if (ic != null) {
+                boolean batch = false;
+                try {
+                    batch = ic.beginBatchEdit();
+                    if (!state.committedText.isEmpty()) {
+                        ic.commitText(state.committedText, 1);
+                    }
+                    // Keep Mozc's live kana/kanji composition visible in the host text field.
+                    if (!state.preedit.isEmpty()) {
+                        ic.setComposingText(state.preedit, 1);
+                    } else if (state.committedText.isEmpty()) {
+                        ic.finishComposingText();
+                    }
+                } finally {
+                    if (batch) ic.endBatchEdit();
+                }
             }
             japaneseHasComposition = state.hasComposition();
             japanesePreedit = state.preedit;
@@ -212,6 +227,8 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
                 mainHandler.post(() -> {
                     japaneseHasComposition = false;
                     if (keyboardView != null) keyboardView.setJapaneseEngineReady(false);
+                    // Do not swallow user input if the native engine is unavailable.
+                    commitJapaneseTextDirect(romaji);
                 });
                 return;
             }
@@ -226,8 +243,16 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
         }
         japaneseExecutor.execute(() -> {
             if (japaneseEngine != null && japaneseEngineReady) {
-                applyJapaneseState(japaneseEngine.sendSpecial(
-                        org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey.SPACE));
+                JapaneseConversionEngine.State state = japaneseEngine.sendSpecial(
+                        org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey.SPACE);
+                if (state == null || (!state.consumed && !state.hasComposition()
+                        && state.committedText.isEmpty())) {
+                    mainHandler.post(() -> commitJapaneseTextDirect(" "));
+                } else {
+                    applyJapaneseState(state);
+                }
+            } else {
+                mainHandler.post(() -> commitJapaneseTextDirect(" "));
             }
         });
     }
@@ -241,6 +266,8 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
             if (japaneseEngine != null && japaneseEngineReady) {
                 applyJapaneseState(japaneseEngine.sendSpecial(
                         org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey.BACKSPACE));
+            } else {
+                mainHandler.post(this::deleteJoyTextDirect);
             }
         });
     }

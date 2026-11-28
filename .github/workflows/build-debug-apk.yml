@@ -26,10 +26,11 @@ jobs:
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
           test -f "$PROJECT_DIR/app/src/main/java/com/joykeyboard/ime/JoyKeyboardView.java"
+          test -f "$PROJECT_DIR/app/src/main/java/com/joykeyboard/ime/JoyImeService.java"
           test -f "$PROJECT_DIR/app/src/main/java/com/joykeyboard/ime/JapaneseConversionEngine.java"
           test -f "$PROJECT_DIR/app/src/main/java/com/google/android/apps/inputmethod/libs/mozc/session/MozcJNI.java"
           test -f "$PROJECT_DIR/app/src/main/res/mipmap-xxxhdpi/ic_launcher.jpg"
-          echo "Verified JOY Keyboard source and native Mozc integration entry points."
+          echo "Verified JOY Keyboard project and Mozc integration sources."
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -37,17 +38,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Python for Mozc build
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Set up Go for Bazelisk
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.24'
-
-      - name: Configure Android SDK and NDK
+      - name: Configure Android SDK
         shell: bash
         run: |
           set -euo pipefail
@@ -61,49 +52,52 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Install Bazelisk
+      - name: Fetch F-Droid verified Mozc engine package
         shell: bash
         run: |
           set -euo pipefail
-          go install github.com/bazelbuild/bazelisk@v1.29.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - name: Build Mozc native engine and dictionary
-        shell: bash
-        env:
-          USE_BAZEL_VERSION: '9.0.2'
-        run: |
-          set -euo pipefail
-          ZINNA="$RUNNER_TEMP/Zinna-IME"
-          git init -q "$ZINNA"
-          git -C "$ZINNA" remote add origin https://github.com/soichi11208/Zinna-IME.git
-          git -C "$ZINNA" fetch -q --depth 1 origin 81e04e6155d81d39f79864303b44ddb6e3682203
-          git -C "$ZINNA" checkout -q FETCH_HEAD
-
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          export BAZEL="$(go env GOPATH)/bin/bazelisk"
-          export PYTHON=python3
-
-          # Limit concurrent C++ actions to keep native builds within the hosted runner memory budget.
-          printf '%s\n' 'build --jobs=2' 'build --local_resources=memory=HOST_RAM*.5' >> "$HOME/.bazelrc"
-
-          bash "$ZINNA/scripts/build_mozc.sh"
-
+          BINARY_APK="$RUNNER_TEMP/zinna-ime-0.1.1.apk"
+          EXTRACT="$RUNNER_TEMP/zinna-extracted"
           MAIN="$GITHUB_WORKSPACE/JOYKeyboard/app/src/main"
-          mkdir -p "$MAIN/jniLibs" "$MAIN/assets/licenses" "$MAIN/proto"
-          cp -a "$ZINNA/mozc/src/main/jniLibs/." "$MAIN/jniLibs/"
-          cp "$ZINNA/mozc/src/main/assets/mozc.data" "$MAIN/assets/mozc.data"
-          cp -a "$ZINNA/mozc/src/main/proto/protocol" "$MAIN/proto/"
-          cp "$ZINNA/third_party/mozc/LICENSE" "$MAIN/assets/licenses/MOZC-LICENSE.txt"
-          cp "$ZINNA/third_party/mozc/src/data/dictionary_oss/README.txt" "$MAIN/assets/licenses/MOZC-DICTIONARY-LICENSES.txt"
-          cp "$ZINNA/LICENSE" "$MAIN/assets/licenses/ZINNA-IME-LICENSE.txt"
 
-          test -s "$MAIN/assets/mozc.data"
-          test -s "$MAIN/jniLibs/arm64-v8a/libmozc.so"
-          test -s "$MAIN/jniLibs/armeabi-v7a/libmozc.so"
-          echo "Verified native Mozc libraries and bundled offline dictionary."
+          # Zinna-IME 0.1.1 is the F-Droid reproducible build of the pinned
+          # upstream source. It bundles Mozc's JNI library and offline dictionary.
+          curl --fail --location --retry 3 --retry-all-errors \
+            --output "$BINARY_APK" \
+            "https://f-droid.org/repo/io.github.soichi11208.zinna_11.apk"
+
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$BINARY_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$BINARY_APK" | tee /tmp/zinna-badging.txt
+          grep -q "package: name='io.github.soichi11208.zinna' versionCode='11' versionName='0.1.1'" /tmp/zinna-badging.txt
+
+          mkdir -p "$EXTRACT" "$MAIN/jniLibs" "$MAIN/assets/licenses"
+          unzip -q "$BINARY_APK" 'lib/*' 'assets/mozc.data' -d "$EXTRACT"
+          test -s "$EXTRACT/assets/mozc.data"
+          test -s "$EXTRACT/lib/arm64-v8a/libmozc.so"
+          cp "$EXTRACT/assets/mozc.data" "$MAIN/assets/mozc.data"
+          cp -a "$EXTRACT/lib/." "$MAIN/jniLibs/"
+
+          # Keep the upstream licenses alongside the redistributed Mozc binary/data.
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/soichi11208/Zinna-IME/5e93523b84155f1d334ea7d421f080bae1a92bee/LICENSE" \
+            -o "$MAIN/assets/licenses/ZINNA-IME-LICENSE.txt"
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/google/mozc/3f235b4eb6fcff7d14ef5f0fb8ee56de7ee4c732/LICENSE" \
+            -o "$MAIN/assets/licenses/MOZC-LICENSE.txt"
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/google/mozc/3f235b4eb6fcff7d14ef5f0fb8ee56de7ee4c732/src/data/dictionary_oss/README.txt" \
+            -o "$MAIN/assets/licenses/MOZC-DICTIONARY-LICENSES.txt"
+
+          printf '%s\n' \
+            'Mozc native binaries and mozc.data were extracted from the F-Droid reproducible build of Zinna-IME 0.1.1.' \
+            'Zinna-IME source tag: 0.1.1 (commit 5e93523b84155f1d334ea7d421f080bae1a92bee).' \
+            'Mozc source commit: 3f235b4eb6fcff7d14ef5f0fb8ee56de7ee4c732.' \
+            'F-Droid package: https://f-droid.org/repo/io.github.soichi11208.zinna_11.apk' \
+            > "$MAIN/assets/licenses/MOZC-BINARY-SOURCE.txt"
+
+          echo "Verified F-Droid-signed Mozc binary, arm64 library, and offline dictionary."
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -124,7 +118,8 @@ jobs:
           grep -q "application-icon" /tmp/joy-apk-badging.txt
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libmozc.so'
           unzip -l "$APK" | grep -q 'assets/mozc.data'
-          echo "Verified APK, app icon, Mozc native engine, and Japanese dictionary."
+          unzip -l "$APK" | grep -q 'assets/licenses/MOZC-LICENSE.txt'
+          echo "Verified APK, app icon, Mozc native engine, offline dictionary, and license notices."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

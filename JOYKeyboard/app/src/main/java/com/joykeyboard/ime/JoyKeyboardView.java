@@ -533,7 +533,7 @@ public class JoyKeyboardView extends View {
             label = key.value.toUpperCase(Locale.ROOT);
         }
         if (key.kind == Kind.JAPANESE_INPUT) {
-            label = japaneseInputMode ? "あ" : "A";
+            label = japaneseInputMode && !isPasswordField() ? "あ" : "A";
             paint.setColor(japaneseEngineReady ? WHITE : 0xFF9AA6A4);
         }
         canvas.drawText(label, key.bounds.centerX(), centerY, paint);
@@ -830,7 +830,7 @@ public class JoyKeyboardView extends View {
                     } else if (released.kind == Kind.PUNCT) {
                         handler.removeCallbacks(punctuationHold);
                         if (!punctuationLongPressed) {
-                            if (language == JAP && service.isJapaneseInputMode()) service.sendJapanesePunctuation(released.value);
+                            if (language == JAP && service.isJapaneseInputMode() && !isPasswordField()) service.sendJapanesePunctuation(released.value);
                             else service.commitJoyText(released.value);
                             if (language == ENG) capitalizeNext = service.shouldCapitalizeNextEnglishLetter();
                         }
@@ -902,8 +902,8 @@ public class JoyKeyboardView extends View {
             case CHAR:
                 String value = key.value;
                 if (language == JAP) {
-                    if (service.isJapaneseInputMode() && value.length() == 1
-                            && Character.isLetter(value.charAt(0))) {
+                    if (service.isJapaneseInputMode() && !isPasswordField()
+                            && value.length() == 1 && Character.isLetter(value.charAt(0))) {
                         service.sendJapaneseRomaji(value.toLowerCase(Locale.ROOT));
                     } else {
                         service.commitJoyText(shift ? value.toUpperCase(Locale.ROOT) : value);
@@ -922,7 +922,7 @@ public class JoyKeyboardView extends View {
                 if (language == ENG) capitalizeNext = service.shouldCapitalizeNextEnglishLetter();
                 break;
             case PUNCT:
-                if (language == JAP && service.isJapaneseInputMode()) {
+                if (language == JAP && service.isJapaneseInputMode() && !isPasswordField()) {
                     service.sendJapanesePunctuation(key.value);
                 } else {
                     service.commitJoyText(key.value);
@@ -962,7 +962,7 @@ public class JoyKeyboardView extends View {
                 enterEmojiPicker();
                 break;
             case SPACE:
-                if (language == JAP && service.isJapaneseInputMode()) service.sendJapaneseSpace();
+                if (language == JAP && service.isJapaneseInputMode() && !isPasswordField()) service.sendJapaneseSpace();
                 else service.commitJoyText(" ");
                 break;
             case ENTER:
