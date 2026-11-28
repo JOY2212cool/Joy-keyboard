@@ -695,6 +695,16 @@ public class JoyKeyboardView extends View {
     }
 
     private Key keyAt(float x, float y) {
+        // Resolve Delete first using a forgiving touch target. The visual icon can
+        // occupy only the centre of its keycap; every point on/near the cap should
+        // still activate the same delete gesture in Bangla, Japanese and English.
+        for (Key key : allKeys) {
+            if (key.kind == Kind.BIN) {
+                RectF hit = new RectF(key.bounds);
+                hit.inset(-dp(12), -dp(10));
+                if (hit.contains(x, y)) return key;
+            }
+        }
         for (Key key : allKeys) if (key.bounds.contains(x, y)) return key;
         return null;
     }
@@ -723,6 +733,7 @@ public class JoyKeyboardView extends View {
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
+                getParent().requestDisallowInterceptTouchEvent(true);
                 pressedKey = keyAt(x, y);
                 keyHandledOnDown = false;
                 if (pressedKey == null) return true;
@@ -761,6 +772,7 @@ public class JoyKeyboardView extends View {
                 return true;
 
             case MotionEvent.ACTION_UP:
+                getParent().requestDisallowInterceptTouchEvent(false);
                 Key released = pressedKey;
                 if (released != null) {
                     if (released.kind == Kind.KANA) {
@@ -790,6 +802,7 @@ public class JoyKeyboardView extends View {
                 return true;
 
             case MotionEvent.ACTION_CANCEL:
+                getParent().requestDisallowInterceptTouchEvent(false);
                 stopDeleteHold();
                 cancelKanaHold();
                 cancelPunctuationHold();
