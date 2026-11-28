@@ -33,10 +33,12 @@ import java.util.Map;
  */
 public class JoyKeyboardView extends View {
     private static final int BAN = 0, JAP = 1, ENG = 2;
-    private static final int BG = 0xFF101116;
-    private static final int KEY = 0xFF292B36;
-    private static final int KEY_PRESSED = 0xFF454858;
-    private static final int KEY_SPECIAL = 0xFF414452;
+    // Desh-inspired dark teal palette.
+    private static final int BG = 0xFF071A18;
+    private static final int KEY = 0xFF263637;
+    private static final int KEY_PRESSED = 0xFF3B6662;
+    private static final int KEY_SPECIAL = 0xFF102725;
+    private static final int KEY_ACCENT = 0xFF4E8981;
     private static final int WHITE = 0xFFF5F5FA;
     private static final int PURPLE = 0xFFC5C4FF;
 
@@ -291,11 +293,11 @@ public class JoyKeyboardView extends View {
         } else {
             addCharacters(new String[]{"q","w","e","r","t","y","u","i","o","p"});
             addCharacters(new String[]{"a","s","d","f","g","h","j","k","l"});
-            Key[] third = new Key[8];
-            third[0] = k("⇧", "", Kind.SHIFT, 1.0f, false, false);
-            String[] letters = {"z","x","c","v","b","n"};
+            Key[] third = new Key[9];
+            third[0] = k("⇧", "", Kind.SHIFT, 1.0f, true, false);
+            String[] letters = {"z","x","c","v","b","n","m"};
             for (int i = 0; i < letters.length; i++) third[i + 1] = k(letters[i]);
-            third[7] = k("⌫", "", Kind.BIN, 1.0f, false, false);
+            third[8] = k("⌫", "", Kind.BIN, 1.0f, true, false);
             row(third);
         }
         addBottomRow();
@@ -318,24 +320,21 @@ public class JoyKeyboardView extends View {
     }
 
     private void buildJapanese() {
+        // Japanese mode uses the same familiar QWERTY geometry as Desh Keyboard.
+        // The Japanese conversion engine will handle Romaji-to-Kana/Kanji separately.
         addCharacters(new String[]{"1","2","3","4","5","6","7","8","9","0"});
-        if (numbers) addCharacters(new String[]{"@","#","$","%","&","-","+","(",")","/"});
-        String[][] kanaRows = {
-            {"あ","い","う","え","お","か","き","く","け","こ"},
-            {"さ","し","す","せ","そ","た","ち","つ","て","と"},
-            {"な","に","ぬ","ね","の","は","ひ","ふ","へ","ほ"},
-            {"ま","み","む","め","も","や","ゆ","よ","ら","り"},
-            {"る","れ","ろ","わ","を","ん","が","ぎ","ぐ","げ"},
-            {"ご","ざ","じ","ず","ぜ","ぞ","だ","ぢ","づ","で"},
-            {"ど","ば","び","ぶ","べ","ぼ","ぱ","ぴ","ぷ","ぺ"},
-            {"ぽ"}
-        };
-        for (String[] line : kanaRows) {
-            Key[] lineKeys = new Key[line.length];
-            for (int i = 0; i < line.length; i++) {
-                lineKeys[i] = k(line[i], line[i], Kind.KANA, 1f, false, false);
-            }
-            row(lineKeys);
+        if (numbers) {
+            addCharacters(new String[]{"@","#","$","%","&","-","+","(",")","/"});
+            row(k("*"), k("'"), k(":"), k(";"), k("!"), k("?"), k("="));
+        } else {
+            addCharacters(new String[]{"q","w","e","r","t","y","u","i","o","p"});
+            addCharacters(new String[]{"a","s","d","f","g","h","j","k","l"});
+            Key[] third = new Key[9];
+            third[0] = k("⇧", "", Kind.SHIFT, 1.0f, true, false);
+            String[] letters = {"z","x","c","v","b","n","m"};
+            for (int i = 0; i < letters.length; i++) third[i + 1] = k(letters[i]);
+            third[8] = k("⌫", "", Kind.BIN, 1.0f, true, false);
+            row(third);
         }
         addBottomRow();
     }
@@ -343,27 +342,14 @@ public class JoyKeyboardView extends View {
     private void addBottomRow() {
         String punctuation = language == BAN ? "।" : language == JAP ? "。" : ".";
         String punctuationLabel = language == BAN ? "।," : language == JAP ? "。," : ".,";
-        if (language == ENG && !numbers) {
-            row(
-                k("?123", "", Kind.NUMBERS, 1.08f, true, true),
-                k("😊", "", Kind.EMOJI, 0.62f, true, false),
-                k("🌐", "", Kind.GLOBE, 0.88f, true, false),
-                k("space", " ", Kind.SPACE, 2.05f, true, true),
-                k("m", "m", Kind.CHAR, 0.72f, false, false),
-                k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
-                k("↵", "\n", Kind.ENTER, 0.78f, true, false)
-            );
-        } else {
-            row(
-                k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.08f, true, true),
-                k("😊", "", Kind.EMOJI, 0.62f, true, false),
-                k("🌐", "", Kind.GLOBE, 0.88f, true, false),
-                k("space", " ", Kind.SPACE, 2.05f, true, true),
-                k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
-                k("↵", "\n", Kind.ENTER, 0.78f, true, false),
-                k("🗑", "", Kind.BIN, 0.86f, true, false)
-            );
-        }
+        row(
+            k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.08f, true, true),
+            k("☺", "", Kind.EMOJI, 0.62f, true, false),
+            k("🌐", "", Kind.GLOBE, 0.88f, true, false),
+            k("space", " ", Kind.SPACE, 2.05f, true, true),
+            k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
+            k("↵", "\\n", Kind.ENTER, 0.78f, true, false)
+        );
     }
 
     @Override
@@ -467,7 +453,8 @@ public class JoyKeyboardView extends View {
     }
 
     private void drawKey(Canvas canvas, Key key, boolean pressed) {
-        int color = pressed ? KEY_PRESSED : key.special ? KEY_SPECIAL : KEY;
+        int color = pressed ? KEY_PRESSED : key.kind == Kind.ENTER ? KEY_ACCENT
+                : key.special ? KEY_SPECIAL : KEY;
         paint.setColor(0x66101014);
         canvas.drawRoundRect(key.bounds.left, key.bounds.top + dp(1), key.bounds.right,
                 key.bounds.bottom + dp(1), dp(6), dp(6), paint);
@@ -480,8 +467,8 @@ public class JoyKeyboardView extends View {
         if (key.label.length() > 2 && !key.label.equals("?123")) font = dp(14);
         if (key.label.equals("space")) font = dp(14);
         if (key.kind == Kind.PUNCT) font = dp(17);
-        if (key.kind == Kind.EMOJI || key.label.equals("🗑")
-                || key.label.equals("🌐") || key.label.equals("↵")) font = dp(22);
+        if (key.kind == Kind.EMOJI || key.label.equals("🌐") || key.label.equals("↵")
+                || key.kind == Kind.SHIFT || key.kind == Kind.BIN) font = dp(22);
         if (language == JAP && key.kind == Kind.KANA) font = dp(21);
         if (language == BAN && key.kind == Kind.CHAR) font = dp(21);
 
@@ -490,8 +477,10 @@ public class JoyKeyboardView extends View {
         Paint.FontMetrics fm = paint.getFontMetrics();
         float centerY = key.bounds.centerY() - (fm.ascent + fm.descent) / 2;
         String label = key.label;
-        if (language == ENG && shift && key.kind == Kind.CHAR
-                && key.value.length() == 1) label = key.value.toUpperCase(Locale.ROOT);
+        if (language == ENG && key.kind == Kind.CHAR && key.value.length() == 1
+                && (shift || capitalizeNext || service.shouldCapitalizeNextEnglishLetter())) {
+            label = key.value.toUpperCase(Locale.ROOT);
+        }
         canvas.drawText(label, key.bounds.centerX(), centerY, paint);
     }
 
