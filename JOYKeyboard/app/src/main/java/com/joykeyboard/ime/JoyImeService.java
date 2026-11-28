@@ -103,7 +103,7 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
         int start = before.length();
         while (start > 0) {
             char ch = before.charAt(start - 1);
-            if (Character.isLetter(ch) || ch == '\\'') start--;
+            if (Character.isLetter(ch)) start--;
             else break;
         }
         return before.subSequence(start, before.length()).toString();

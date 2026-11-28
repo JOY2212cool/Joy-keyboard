@@ -343,15 +343,27 @@ public class JoyKeyboardView extends View {
     private void addBottomRow() {
         String punctuation = language == BAN ? "।" : language == JAP ? "。" : ".";
         String punctuationLabel = language == BAN ? "।," : language == JAP ? "。," : ".,";
-        row(
-            k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.08f, true, true),
-            k("😊", "", Kind.EMOJI, 0.62f, true, false),
-            k("🌐", "", Kind.GLOBE, 0.88f, true, false),
-            k("space", " ", Kind.SPACE, 2.05f, true, true),
-            k("m", "m", Kind.CHAR, 0.72f, false, false),
-            k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
-            k("↵", "\n", Kind.ENTER, 0.78f, true, false)
-        );
+        if (language == ENG && !numbers) {
+            row(
+                k("?123", "", Kind.NUMBERS, 1.08f, true, true),
+                k("😊", "", Kind.EMOJI, 0.62f, true, false),
+                k("🌐", "", Kind.GLOBE, 0.88f, true, false),
+                k("space", " ", Kind.SPACE, 2.05f, true, true),
+                k("m", "m", Kind.CHAR, 0.72f, false, false),
+                k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
+                k("↵", "\n", Kind.ENTER, 0.78f, true, false)
+            );
+        } else {
+            row(
+                k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.08f, true, true),
+                k("😊", "", Kind.EMOJI, 0.62f, true, false),
+                k("🌐", "", Kind.GLOBE, 0.88f, true, false),
+                k("space", " ", Kind.SPACE, 2.05f, true, true),
+                k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
+                k("↵", "\n", Kind.ENTER, 0.78f, true, false),
+                k("🗑", "", Kind.BIN, 0.86f, true, false)
+            );
+        }
     }
 
     @Override
@@ -753,7 +765,10 @@ public class JoyKeyboardView extends View {
                             service.commitJoyText(activeKana.value);
                     } else if (released.kind == Kind.PUNCT) {
                         handler.removeCallbacks(punctuationHold);
-                        if (!punctuationLongPressed) service.commitJoyText(released.value);
+                        if (!punctuationLongPressed) {
+                            service.commitJoyText(released.value);
+                            if (language == ENG) capitalizeNext = service.shouldCapitalizeNextEnglishLetter();
+                        }
                     } else if (released.kind == Kind.BIN) {
                         stopDeleteHold();
                     } else if (!keyHandledOnDown) {
