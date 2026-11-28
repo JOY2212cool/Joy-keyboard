@@ -48,8 +48,30 @@ public class JoyImeService extends InputMethodService {
     }
 
     void commitJoyText(String text) {
+        if (text == null || text.isEmpty()) return;
         InputConnection ic = getCurrentInputConnection();
-        if (ic != null) ic.commitText(text, 1);
+        if (ic == null) return;
+        boolean batch = false;
+        try {
+            batch = ic.beginBatchEdit();
+            ic.commitText(text, 1);
+        } finally {
+            if (batch) ic.endBatchEdit();
+        }
+    }
+
+    /** Uppercase the first English letter in a field and after sentence boundaries. */
+    boolean shouldCapitalizeNextEnglishLetter() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return false;
+        CharSequence before = ic.getTextBeforeCursor(64, 0);
+        if (before == null || before.length() == 0) return true;
+        int i = before.length() - 1;
+        while (i >= 0 && Character.isWhitespace(before.charAt(i))) i--;
+        if (i < 0) return true;
+        char previous = before.charAt(i);
+        return previous == '.' || previous == '!' || previous == '?'
+                || previous == '।' || previous == '\\n';
     }
 
     void deleteJoyText() {

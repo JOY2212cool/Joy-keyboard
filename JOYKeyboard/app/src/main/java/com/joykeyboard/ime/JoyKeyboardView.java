@@ -9,6 +9,10 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import androidx.emoji2.text.EmojiCompat;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -48,6 +52,7 @@ public class JoyKeyboardView extends View {
 
     private final JoyImeService service;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint emojiPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<List<Key>> rows = new ArrayList<>();
     private final List<Key> allKeys = new ArrayList<>();
@@ -75,6 +80,8 @@ public class JoyKeyboardView extends View {
     private Key pressedKey;
     private Key activeKana;
     private boolean kanaLongPressed;
+    private Key activePunctuation;
+    private boolean punctuationLongPressed;
     private boolean deleting;
     private float keyHeight;
     private float rowGap;
@@ -95,6 +102,14 @@ public class JoyKeyboardView extends View {
             if (activeKana == null) return;
             kanaLongPressed = true;
             service.commitJoyText(toKatakana(activeKana.value));
+            invalidate();
+        }
+    };
+    private final Runnable punctuationHold = new Runnable() {
+        @Override public void run() {
+            if (activePunctuation == null) return;
+            punctuationLongPressed = true;
+            service.commitJoyText(language == JAP ? "、" : ",");
             invalidate();
         }
     };
@@ -156,6 +171,7 @@ public class JoyKeyboardView extends View {
     void onKeyboardHidden() {
         stopDeleteHold();
         cancelKanaHold();
+        cancelPunctuationHold();
         pressedKey = null;
         emojiPicker = false;
         invalidate();
@@ -166,7 +182,7 @@ public class JoyKeyboardView extends View {
         if (emojiPicker) {
             desiredDp = 350f;
         } else {
-            float rowHeight = language == ENG ? 58f : language == BAN ? 37f : 33f;
+            float rowHeight = language == ENG ? 58f : language == BAN ? 39f : 36f;
             desiredDp = 40f + 6f + 3f * Math.max(0, rows.size() - 1)
                     + rowHeight * rows.size();
         }
@@ -202,7 +218,7 @@ public class JoyKeyboardView extends View {
         EditorInfoHolder(int inputType) { this.inputType = inputType; }
     }
 
-    private enum Kind { CHAR, SHIFT, NUMBERS, BIN, GLOBE, SPACE, ENTER, KANA, ABC, EMOJI }
+    private enum Kind { CHAR, SHIFT, NUMBERS, BIN, GLOBE, SPACE, ENTER, KANA, ABC, EMOJI, PUNCT }
 
     private static final class Key {
         final String label;
@@ -254,10 +270,11 @@ public class JoyKeyboardView extends View {
     }
 
     private void buildEnglish() {
+        // Standard number row stays visible above QWERTY.
+        addCharacters(new String[]{"1","2","3","4","5","6","7","8","9","0"});
         if (numbers) {
-            addCharacters(new String[]{"1","2","3","4","5","6","7","8","9","0"});
             addCharacters(new String[]{"@","#","$","%","&","-","+","(",")","/"});
-            row(k("*"), k("\""), k(":"), k(";"), k("!"), k("?"), k("="));
+            row(k("*"), k("\\""), k(":"), k(";"), k("!"), k("?"), k("="));
         } else {
             addCharacters(new String[]{"q","w","e","r","t","y","u","i","o","p"});
             addCharacters(new String[]{"a","s","d","f","g","h","j","k","l"});
@@ -271,6 +288,7 @@ public class JoyKeyboardView extends View {
     }
 
     private void buildBangla() {
+        addCharacters(new String[]{"1","2","3","4","5","6","7","8","9","0"});
         if (numbers) addCharacters(new String[]{"১","২","৩","৪","৫","৬","৭","৮","৯","০"});
         String[][] banglaRows = {
             {"অ","আ","ই","ঈ","উ","ঊ","ঋ","এ","ঐ","ও"},
@@ -286,7 +304,8 @@ public class JoyKeyboardView extends View {
     }
 
     private void buildJapanese() {
-        if (numbers) addCharacters(new String[]{"1","2","3","4","5","6","7","8","9","0"});
+        addCharacters(new String[]{"1","2","3","4","5","6","7","8","9","0"});
+        if (numbers) addCharacters(new String[]{"@","#","$","%","&","-","+","(",")","/"});
         String[][] kanaRows = {
             {"あ","い","う","え","お","か","き","く","け","こ"},
             {"さ","し","す","せ","そ","た","ち","つ","て","と"},
@@ -309,12 +328,13 @@ public class JoyKeyboardView extends View {
 
     private void addBottomRow() {
         String punctuation = language == BAN ? "।" : language == JAP ? "。" : ".";
+        String punctuationLabel = language == BAN ? "।," : language == JAP ? "。," : ".,";
         row(
-            k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.12f, true, true),
-            k("😊", "", Kind.EMOJI, 0.68f, true, false),
-            k("🌐", "", Kind.GLOBE, 0.95f, true, false),
-            k("space", " ", Kind.SPACE, 2.15f, true, true),
-            k(punctuation, punctuation, Kind.CHAR, 0.62f, true, false),
+            k(numbers ? "ABC" : "?123", "", Kind.NUMBERS, 1.08f, true, true),
+            k("😊", "", Kind.EMOJI, 0.62f, true, false),
+            k("🌐", "", Kind.GLOBE, 0.88f, true, false),
+            k("space", " ", Kind.SPACE, 2.05f, true, true),
+            k(punctuationLabel, punctuation, Kind.PUNCT, 0.70f, true, true),
             k("↵", "\n", Kind.ENTER, 0.78f, true, false),
             k("🗑", "", Kind.BIN, 0.86f, true, false)
         );
@@ -418,6 +438,7 @@ public class JoyKeyboardView extends View {
         float font = key.small ? dp(15) : dp(23);
         if (key.label.length() > 2 && !key.label.equals("?123")) font = dp(14);
         if (key.label.equals("space")) font = dp(14);
+        if (key.kind == Kind.PUNCT) font = dp(17);
         if (key.kind == Kind.EMOJI || key.label.equals("🗑")
                 || key.label.equals("🌐") || key.label.equals("↵")) font = dp(22);
         if (language == JAP && key.kind == Kind.KANA) font = dp(21);
@@ -480,9 +501,7 @@ public class JoyKeyboardView extends View {
             canvas.drawRoundRect(cell, dp(5), dp(5), paint);
             paint.setColor(WHITE);
             EmojiItem item = visibleEmojis.get(i);
-            Paint.FontMetrics fm = paint.getFontMetrics();
-            canvas.drawText(item.glyph, cell.centerX(),
-                    cell.centerY() - (fm.ascent + fm.descent) / 2, paint);
+            drawEmojiGlyph(canvas, item.glyph, cell);
         }
 
         if (visibleEmojis.isEmpty()) {
@@ -491,6 +510,34 @@ public class JoyKeyboardView extends View {
             paint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText("Your recently used emojis will appear here",
                     getWidth() / 2f, emojiGridTop + dp(42), paint);
+        }
+    }
+
+    private void drawEmojiGlyph(Canvas canvas, String glyph, RectF cell) {
+        emojiPaint.setColor(WHITE);
+        emojiPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        emojiPaint.setTextSize(dp(25));
+        emojiPaint.setTextAlign(Paint.Align.LEFT);
+        try {
+            CharSequence processed = EmojiCompat.get().process(glyph);
+            int width = Math.max(1, (int) cell.width());
+            StaticLayout layout = StaticLayout.Builder
+                    .obtain(processed, 0, processed.length(), emojiPaint, width)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setIncludePad(false)
+                    .setMaxLines(1)
+                    .build();
+            canvas.save();
+            canvas.translate(cell.left, cell.centerY() - layout.getHeight() / 2f);
+            layout.draw(canvas);
+            canvas.restore();
+        } catch (RuntimeException notReady) {
+            paint.setColor(WHITE);
+            paint.setTextSize(dp(25));
+            paint.setTextAlign(Paint.Align.CENTER);
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            canvas.drawText(glyph, cell.centerX(),
+                    cell.centerY() - (fm.ascent + fm.descent) / 2, paint);
         }
     }
 
@@ -630,7 +677,13 @@ public class JoyKeyboardView extends View {
                     activeKana = pressedKey;
                     kanaLongPressed = false;
                     handler.removeCallbacks(kanaHold);
-                    handler.postDelayed(kanaHold, 1000);
+                    handler.postDelayed(kanaHold, 500);
+                }
+                if (pressedKey.kind == Kind.PUNCT) {
+                    activePunctuation = pressedKey;
+                    punctuationLongPressed = false;
+                    handler.removeCallbacks(punctuationHold);
+                    handler.postDelayed(punctuationHold, 400);
                 }
                 invalidate();
                 return true;
@@ -638,6 +691,7 @@ public class JoyKeyboardView extends View {
                 if (pressedKey != null && !pressedKey.bounds.contains(x, y)) {
                     if (pressedKey.kind == Kind.BIN) stopDeleteHold();
                     if (pressedKey.kind == Kind.KANA) cancelKanaHold();
+                    if (pressedKey.kind == Kind.PUNCT) cancelPunctuationHold();
                     pressedKey = null;
                     invalidate();
                 }
@@ -649,6 +703,9 @@ public class JoyKeyboardView extends View {
                         handler.removeCallbacks(kanaHold);
                         if (!kanaLongPressed && activeKana != null)
                             service.commitJoyText(activeKana.value);
+                    } else if (released.kind == Kind.PUNCT) {
+                        handler.removeCallbacks(punctuationHold);
+                        if (!punctuationLongPressed) service.commitJoyText(released.value);
                     } else if (released.kind == Kind.BIN) {
                         stopDeleteHold();
                     } else {
@@ -658,12 +715,15 @@ public class JoyKeyboardView extends View {
                 pressedKey = null;
                 activeKana = null;
                 kanaLongPressed = false;
+                activePunctuation = null;
+                punctuationLongPressed = false;
                 invalidate();
                 performClick();
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 stopDeleteHold();
                 cancelKanaHold();
+                cancelPunctuationHold();
                 pressedKey = null;
                 activeKana = null;
                 invalidate();
@@ -698,15 +758,26 @@ public class JoyKeyboardView extends View {
         kanaLongPressed = false;
     }
 
+    private void cancelPunctuationHold() {
+        handler.removeCallbacks(punctuationHold);
+        activePunctuation = null;
+        punctuationLongPressed = false;
+    }
+
     private void handleKey(Key key) {
         switch (key.kind) {
             case CHAR:
                 String value = key.value;
-                if (language == ENG && shift) {
-                    value = value.toUpperCase(Locale.ROOT);
-                    shift = false;
+                if (language == ENG && value.length() == 1 && Character.isLetter(value.charAt(0))) {
+                    if (shift || service.shouldCapitalizeNextEnglishLetter()) {
+                        value = value.toUpperCase(Locale.ROOT);
+                    }
+                    if (shift) shift = false;
                 }
                 service.commitJoyText(value);
+                break;
+            case PUNCT:
+                service.commitJoyText(key.value);
                 break;
             case SHIFT:
                 shift = !shift;
