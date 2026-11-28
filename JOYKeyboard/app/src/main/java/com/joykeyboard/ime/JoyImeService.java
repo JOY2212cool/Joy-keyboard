@@ -14,20 +14,26 @@ public class JoyImeService extends InputMethodService {
     @Override
     public View onCreateInputView() {
         keyboardView = new JoyKeyboardView(this);
-        // Give the custom keyboard enough vertical room for full-size keycaps.
-        float density = getResources().getDisplayMetrics().density;
-        float screenDp = getResources().getDisplayMetrics().heightPixels / density;
-        int desiredHeight = Math.round(Math.min(screenDp * 0.40f, 360f) * density);
-        if (getWindow() != null && getWindow().getWindow() != null) {
-            getWindow().getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, desiredHeight);
-        }
+        updateKeyboardWindowHeight(keyboardView.getPreferredHeightPx());
         return keyboardView;
+    }
+
+    /** Resize the IME window to the active layout so no unused black strip remains. */
+    void updateKeyboardWindowHeight(int requestedHeightPx) {
+        if (getWindow() == null || getWindow().getWindow() == null) return;
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int maxHeight = Math.round(screenHeight * 0.55f);
+        int height = Math.min(requestedHeightPx, maxHeight);
+        getWindow().getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height);
     }
 
     @Override
     public void onStartInputView(EditorInfo attribute, boolean restarting) {
         super.onStartInputView(attribute, restarting);
-        if (keyboardView != null) keyboardView.setEditorInfo(attribute);
+        if (keyboardView != null) {
+            keyboardView.setEditorInfo(attribute);
+            updateKeyboardWindowHeight(keyboardView.getPreferredHeightPx());
+        }
     }
 
     @Override
@@ -38,7 +44,6 @@ public class JoyImeService extends InputMethodService {
 
     @Override
     public boolean onEvaluateFullscreenMode() {
-        // Keep the target application's text field visible above the keyboard.
         return false;
     }
 
@@ -56,8 +61,6 @@ public class JoyImeService extends InputMethodService {
             return;
         }
         CharSequence before = ic.getTextBeforeCursor(64, 0);
-        // Some secure/custom editors intentionally refuse cursor-text inspection.
-        // Keep deletion functional there, with Android's single UTF-16-unit fallback.
         if (before == null || before.length() == 0) {
             ic.deleteSurroundingText(1, 0);
             return;
@@ -84,7 +87,6 @@ public class JoyImeService extends InputMethodService {
                 return;
             }
         }
-        // InputMethodService handles Enter correctly for editor-specific actions and fields.
         sendKeyChar('\n');
     }
 }
