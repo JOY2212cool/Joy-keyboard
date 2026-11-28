@@ -13,6 +13,8 @@ import android.view.textservice.TextServicesManager;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.view.ViewGroup;
 import android.text.InputType;
 import android.view.inputmethod.EditorInfo;
@@ -27,6 +29,19 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
     private volatile int suggestionSequence;
     private final List<String> englishFrequencyWords = new ArrayList<>();
 
+    // Mozc is native and must be accessed serially. Initialization is queued first, so early
+    // keystrokes wait behind it rather than falling back to literal Romaji.
+    private final ExecutorService japaneseExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "JOY-Mozc");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private JapaneseConversionEngine japaneseEngine;
+    private volatile boolean japaneseEngineReady;
+    private volatile boolean japaneseInputMode = true;
+    private volatile boolean japaneseHasComposition;
+    private volatile String japanesePreedit = "";
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -35,6 +50,15 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
         if (manager != null) {
             spellCheckerSession = manager.newSpellCheckerSession(null, Locale.ENGLISH, this, false);
         }
+        japaneseExecutor.execute(() -> {
+            JapaneseConversionEngine engine = new JapaneseConversionEngine(getApplicationContext());
+            boolean ready = engine.initialize();
+            japaneseEngine = engine;
+            japaneseEngineReady = ready;
+            mainHandler.post(() -> {
+                if (keyboardView != null) keyboardView.setJapaneseEngineReady(ready);
+            });
+        });
     }
 
     private void loadEnglishFrequencyWords() {
@@ -57,6 +81,8 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
     @Override
     public View onCreateInputView() {
         keyboardView = new JoyKeyboardView(this);
+        keyboardView.setJapaneseEngineReady(japaneseEngineReady);
+        keyboardView.setJapaneseInputMode(japaneseInputMode);
         updateKeyboardWindowHeight(keyboardView.getPreferredHeightPx());
         return keyboardView;
     }
@@ -67,6 +93,10 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
             spellCheckerSession.close();
             spellCheckerSession = null;
         }
+        japaneseExecutor.execute(() -> {
+            if (japaneseEngine != null) japaneseEngine.close();
+        });
+        japaneseExecutor.shutdown();
         super.onDestroy();
     }
 
@@ -90,6 +120,7 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
+        finishJapaneseComposition();
         if (keyboardView != null) keyboardView.onKeyboardHidden();
         super.onFinishInputView(finishingInput);
     }
@@ -113,6 +144,170 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
         boolean english = getSharedPreferences("joy_keyboard", MODE_PRIVATE)
                 .getInt("language", 2) == 2;
         refreshSuggestions(english);
+    }
+
+    boolean isJapaneseInputMode() { return japaneseInputMode; }
+    boolean isJapaneseEngineReady() { return japaneseEngineReady; }
+    boolean hasJapaneseComposition() { return japaneseHasComposition; }
+
+    void setJapaneseInputMode(boolean enabled) {
+        if (japaneseInputMode == enabled) return;
+        if (!enabled) finishJapaneseComposition();
+        japaneseInputMode = enabled;
+        if (keyboardView != null) keyboardView.setJapaneseInputMode(enabled);
+    }
+
+    void toggleJapaneseInputMode() {
+        setJapaneseInputMode(!japaneseInputMode);
+    }
+
+    private void applyJapaneseState(JapaneseConversionEngine.State state) {
+        if (state == null) return;
+        mainHandler.post(() -> {
+            if (!state.committedText.isEmpty()) {
+                commitJapaneseTextDirect(state.committedText);
+            }
+            japaneseHasComposition = state.hasComposition();
+            japanesePreedit = state.preedit;
+            if (keyboardView != null) {
+                List<String> words = new ArrayList<>();
+                List<Integer> ids = new ArrayList<>();
+                if (japaneseInputMode) {
+                    for (JapaneseConversionEngine.Candidate candidate : state.candidates) {
+                        if (words.size() == 3) break;
+                        words.add(candidate.text);
+                        ids.add(candidate.id);
+                    }
+                    if (words.isEmpty() && !state.preedit.isEmpty()) {
+                        words.add(state.preedit);
+                        ids.add(Integer.MIN_VALUE); // submit the visible reading unchanged
+                    }
+                }
+                String[] labels = words.toArray(new String[0]);
+                int[] candidateIds = new int[ids.size()];
+                for (int i = 0; i < ids.size(); i++) candidateIds[i] = ids.get(i);
+                keyboardView.setJapaneseCandidates(labels, candidateIds);
+            }
+        });
+    }
+
+    private void commitJapaneseTextDirect(String text) {
+        if (text == null || text.isEmpty()) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        boolean batch = false;
+        try {
+            batch = ic.beginBatchEdit();
+            ic.commitText(text, 1);
+        } finally {
+            if (batch) ic.endBatchEdit();
+        }
+    }
+
+    void sendJapaneseRomaji(String romaji) {
+        if (!japaneseInputMode || romaji == null || romaji.isEmpty()) return;
+        japaneseHasComposition = true;
+        japaneseExecutor.execute(() -> {
+            if (japaneseEngine == null || !japaneseEngineReady) {
+                mainHandler.post(() -> {
+                    japaneseHasComposition = false;
+                    if (keyboardView != null) keyboardView.setJapaneseEngineReady(false);
+                });
+                return;
+            }
+            applyJapaneseState(japaneseEngine.sendRomaji(romaji.toLowerCase(Locale.ROOT)));
+        });
+    }
+
+    void sendJapaneseSpace() {
+        if (!japaneseInputMode || !japaneseHasComposition) {
+            commitJapaneseTextDirect(" ");
+            return;
+        }
+        japaneseExecutor.execute(() -> {
+            if (japaneseEngine != null && japaneseEngineReady) {
+                applyJapaneseState(japaneseEngine.sendSpecial(
+                        org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey.SPACE));
+            }
+        });
+    }
+
+    void sendJapaneseBackspace() {
+        if (!japaneseInputMode || !japaneseHasComposition) {
+            deleteJoyTextDirect();
+            return;
+        }
+        japaneseExecutor.execute(() -> {
+            if (japaneseEngine != null && japaneseEngineReady) {
+                applyJapaneseState(japaneseEngine.sendSpecial(
+                        org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey.BACKSPACE));
+            }
+        });
+    }
+
+    void selectJapaneseCandidate(int candidateId) {
+        if (!japaneseInputMode || !japaneseHasComposition) return;
+        japaneseExecutor.execute(() -> {
+            if (japaneseEngine == null || !japaneseEngineReady) return;
+            JapaneseConversionEngine.State state = candidateId == Integer.MIN_VALUE
+                    ? japaneseEngine.submit() : japaneseEngine.selectCandidate(candidateId);
+            applyJapaneseState(state);
+        });
+    }
+
+    void submitJapaneseComposition() {
+        if (!japaneseInputMode || !japaneseHasComposition) return;
+        japaneseExecutor.execute(() -> {
+            if (japaneseEngine != null && japaneseEngineReady) {
+                applyJapaneseState(japaneseEngine.submit());
+            }
+        });
+    }
+
+    void finishJapaneseComposition() {
+        if (!japaneseHasComposition) return;
+        japaneseExecutor.execute(() -> {
+            if (japaneseEngine != null && japaneseEngineReady) {
+                applyJapaneseState(japaneseEngine.submit());
+            }
+        });
+    }
+
+    void sendJapanesePunctuation(String punctuation) {
+        if (!japaneseInputMode || !japaneseHasComposition) {
+            commitJapaneseTextDirect(punctuation);
+            return;
+        }
+        japaneseExecutor.execute(() -> {
+            JapaneseConversionEngine.State state = japaneseEngine != null && japaneseEngineReady
+                    ? japaneseEngine.submit() : null;
+            mainHandler.post(() -> {
+                if (state != null) {
+                    if (!state.committedText.isEmpty()) commitJapaneseTextDirect(state.committedText);
+                    japaneseHasComposition = false;
+                    japanesePreedit = "";
+                    if (keyboardView != null) keyboardView.setJapaneseCandidates(new String[0], new int[0]);
+                }
+                commitJapaneseTextDirect(punctuation);
+            });
+        });
+    }
+
+    private void deleteJoyTextDirect() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence selected = ic.getSelectedText(0);
+        if (selected != null && selected.length() > 0) {
+            ic.commitText("", 1);
+            return;
+        }
+        CharSequence before = ic.getTextBeforeCursor(64, 0);
+        if (before == null || before.length() == 0) {
+            ic.deleteSurroundingText(1, 0);
+            return;
+        }
+        int count = JoyKeyboardView.previousGraphemeLength(before.toString());
+        if (count > 0) ic.deleteSurroundingText(count, 0);
     }
 
     private String getCurrentWord() {
@@ -250,20 +445,11 @@ public class JoyImeService extends InputMethodService implements SpellCheckerSes
     }
 
     void deleteJoyText() {
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        CharSequence selected = ic.getSelectedText(0);
-        if (selected != null && selected.length() > 0) {
-            ic.commitText("", 1);
+        if (japaneseInputMode && japaneseHasComposition) {
+            sendJapaneseBackspace();
             return;
         }
-        CharSequence before = ic.getTextBeforeCursor(64, 0);
-        if (before == null || before.length() == 0) {
-            ic.deleteSurroundingText(1, 0);
-            return;
-        }
-        int count = JoyKeyboardView.previousGraphemeLength(before.toString());
-        if (count > 0) ic.deleteSurroundingText(count, 0);
+        deleteJoyTextDirect();
     }
 
     void performJoyEnter() {

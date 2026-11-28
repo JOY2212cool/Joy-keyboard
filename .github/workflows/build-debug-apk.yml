@@ -26,8 +26,10 @@ jobs:
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
           test -f "$PROJECT_DIR/app/src/main/java/com/joykeyboard/ime/JoyKeyboardView.java"
+          test -f "$PROJECT_DIR/app/src/main/java/com/joykeyboard/ime/JapaneseConversionEngine.java"
+          test -f "$PROJECT_DIR/app/src/main/java/com/google/android/apps/inputmethod/libs/mozc/session/MozcJNI.java"
           test -f "$PROJECT_DIR/app/src/main/res/mipmap-xxxhdpi/ic_launcher.jpg"
-          echo "Verified Android project and crown-J app icon."
+          echo "Verified JOY Keyboard source and native Mozc integration entry points."
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -35,7 +37,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK
+      - name: Set up Python for Mozc build
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Go for Bazelisk
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Configure Android SDK and NDK
         shell: bash
         run: |
           set -euo pipefail
@@ -46,11 +58,52 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          # sdkmanager closes stdin after licence acceptance; ignore producer SIGPIPE only.
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Install Bazelisk
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install github.com/bazelbuild/bazelisk@v1.29.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build Mozc native engine and dictionary
+        shell: bash
+        env:
+          USE_BAZEL_VERSION: '9.0.2'
+        run: |
+          set -euo pipefail
+          ZINNA="$RUNNER_TEMP/Zinna-IME"
+          git init -q "$ZINNA"
+          git -C "$ZINNA" remote add origin https://github.com/soichi11208/Zinna-IME.git
+          git -C "$ZINNA" fetch -q --depth 1 origin 81e04e6155d81d39f79864303b44ddb6e3682203
+          git -C "$ZINNA" checkout -q FETCH_HEAD
+
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export BAZEL="$(go env GOPATH)/bin/bazelisk"
+          export PYTHON=python3
+
+          # Limit concurrent C++ actions to keep native builds within the hosted runner memory budget.
+          printf '%s\n' 'build --jobs=2' 'build --local_resources=memory=HOST_RAM*.5' >> "$HOME/.bazelrc"
+
+          bash "$ZINNA/scripts/build_mozc.sh"
+
+          MAIN="$GITHUB_WORKSPACE/JOYKeyboard/app/src/main"
+          mkdir -p "$MAIN/jniLibs" "$MAIN/assets/licenses" "$MAIN/proto"
+          cp -a "$ZINNA/mozc/src/main/jniLibs/." "$MAIN/jniLibs/"
+          cp "$ZINNA/mozc/src/main/assets/mozc.data" "$MAIN/assets/mozc.data"
+          cp -a "$ZINNA/mozc/src/main/proto/protocol" "$MAIN/proto/"
+          cp "$ZINNA/third_party/mozc/LICENSE" "$MAIN/assets/licenses/MOZC-LICENSE.txt"
+          cp "$ZINNA/third_party/mozc/src/data/dictionary_oss/README.txt" "$MAIN/assets/licenses/MOZC-DICTIONARY-LICENSES.txt"
+          cp "$ZINNA/LICENSE" "$MAIN/assets/licenses/ZINNA-IME-LICENSE.txt"
+
+          test -s "$MAIN/assets/mozc.data"
+          test -s "$MAIN/jniLibs/arm64-v8a/libmozc.so"
+          test -s "$MAIN/jniLibs/armeabi-v7a/libmozc.so"
+          echo "Verified native Mozc libraries and bundled offline dictionary."
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -60,7 +113,7 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon -p "$GITHUB_WORKSPACE/JOYKeyboard" :app:assembleDebug
 
-      - name: Verify APK and app icon metadata
+      - name: Verify APK and native Japanese engine
         shell: bash
         run: |
           set -euo pipefail
@@ -69,8 +122,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/joy-apk-badging.txt
           grep -q "application-label:'JOY Keyboard'" /tmp/joy-apk-badging.txt
           grep -q "application-icon" /tmp/joy-apk-badging.txt
-          grep -q "ic_launcher.jpg" /tmp/joy-apk-badging.txt
-          echo "Verified APK file, app label, and embedded crown-J icon."
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libmozc.so'
+          unzip -l "$APK" | grep -q 'assets/mozc.data'
+          echo "Verified APK, app icon, Mozc native engine, and Japanese dictionary."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
